@@ -28,6 +28,10 @@ write_files:
       WIAB_DB_PASSWORD=${db_password}
       WIAB_DATA_DIR=${wiab_data_dir}
       WIAB_MODELS_URL='${wiab_models_url}'
+      WIAB_IMAGES_URL='${wiab_images_url}'
+      WIAB_IMAGE_FILES='${vm_image_files_csv}'
+      WIAB_IMAGES_VERSION=${vm_images_version}
+      WIAB_MICROVM_SUBNET=${microvm_subnet}
 %{ for line in model_env_lines ~}
       ${line}
 %{ endfor ~}

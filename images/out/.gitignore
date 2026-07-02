@@ -1,0 +1,3 @@
+# Build artifacts (ext4 images, vmlinux) — never commit these.
+*
+!.gitignore

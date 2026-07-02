@@ -61,6 +61,16 @@ models = {
   WHISPER = { enabled = true, file = "ggml-base.en.bin" }
 }
 
+# --- Sandbox VM images (Firecracker microVM templates) ---
+# Built in CI (images/ + .github/workflows/images.yml), stored in Azure blob, fetched via
+# azcopy by wiab-deploy into ${wiab_data_dir}/images. Bump vm_images_version after rebuilding
+# to re-fetch. Leave wiab_images_url empty to skip image fetching. microvm_subnet is the
+# CIDR the host NAT-masquerades for microVM tap devices.
+wiab_images_url   = "https://gosandcostore.blob.core.windows.net/workinabox-images?sv=...&sig=..."
+vm_image_files    = ["base.ext4", "developer.ext4", "vmlinux"]
+vm_images_version = "v1"
+microvm_subnet    = "172.16.0.0/24"
+
 # --- Identity / auth / email (written to wiab.env over SSH; in-place updatable) ---
 # Google/OIDC enable automatically once their credentials are non-empty. Register the
 # redirect URI https://<domain>/api/auth/oidc/<google|enterprise>/callback with the IdP.

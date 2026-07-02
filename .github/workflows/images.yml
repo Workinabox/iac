@@ -1,0 +1,70 @@
+name: Build sandbox VM images
+
+# Builds the layered Firecracker rootfs images (base + roles) and the guest kernel and
+# uploads them to Azure blob, where the demo VM fetches them via azcopy (see images/ and
+# docs/SANDBOX_VM.md). Runs automatically when anything under images/ changes on main, and
+# can also be run manually (choosing which templates). After a successful upload, bump
+# `vm_images_version` in tfvars and `terraform apply` to roll the new images onto the VM.
+on:
+  push:
+    branches: [main]
+    paths: ['images/**']
+  workflow_dispatch:
+    inputs:
+      templates:
+        description: "Space-separated templates to build (base must come first)"
+        default: "base developer"
+      fetch_kernel:
+        description: "Also fetch + upload the pinned guest kernel"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build & upload images
+    runs-on: ubuntu-latest
+    # Defaults cover the push trigger (no inputs); manual runs override via the inputs above.
+    env:
+      TEMPLATES: ${{ github.event.inputs.templates || 'base developer' }}
+      FETCH_KERNEL: ${{ github.event.inputs.fetch_kernel || 'true' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build images
+        working-directory: images
+        run: |
+          set -euo pipefail
+          for t in $TEMPLATES; do
+            ./build.sh "$t"
+          done
+
+      - name: Fetch kernel
+        if: ${{ env.FETCH_KERNEL == 'true' }}
+        working-directory: images
+        run: ./kernel/fetch.sh
+
+      - name: Install azcopy
+        run: |
+          set -euo pipefail
+          curl -fsSL -o azcopy.tgz https://aka.ms/downloadazcopy-v10-linux
+          tar -xzf azcopy.tgz
+          sudo install -m 0755 azcopy_linux_*/azcopy /usr/local/bin/azcopy
+
+      - name: Upload to Azure blob
+        env:
+          # Container URL WITH an embedded SAS token (same secret shape as wiab_images_url).
+          WIAB_IMAGES_URL: ${{ secrets.WIAB_IMAGES_URL }}
+        run: |
+          set -euo pipefail
+          [ -n "${WIAB_IMAGES_URL:-}" ] || { echo "WIAB_IMAGES_URL secret not set"; exit 1; }
+          base="${WIAB_IMAGES_URL%%\?*}"
+          sas="${WIAB_IMAGES_URL#*\?}"
+          shopt -s nullglob
+          for f in images/out/*; do
+            name="$(basename "$f")"
+            echo "uploading $name"
+            azcopy copy "$f" "${base%/}/$name?$sas" --overwrite=true
+          done

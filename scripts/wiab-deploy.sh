@@ -109,6 +109,18 @@ models_blob_url() { # $1 = filename
   fi
 }
 
+# Build the blob URL for one image file (same shape as models_blob_url, for WIAB_IMAGES_URL).
+images_blob_url() { # $1 = filename
+  local file="$1" base sas
+  base="${WIAB_IMAGES_URL%%\?*}"
+  if [ "$base" = "${WIAB_IMAGES_URL}" ]; then
+    printf '%s/%s' "${base%/}" "$file"          # no SAS query string present
+  else
+    sas="${WIAB_IMAGES_URL#*\?}"
+    printf '%s/%s?%s' "${base%/}" "$file" "$sas"
+  fi
+}
+
 upsert_wiab_env() { # $1=key $2=value — idempotent line in /etc/wiab/wiab.env
   mkdir -p /etc/wiab; touch /etc/wiab/wiab.env
   sed -i "/^$1=/d" /etc/wiab/wiab.env
@@ -176,6 +188,32 @@ deploy_models() {
   set_recorded WIAB_MODELS_FINGERPRINT "$fingerprint"
   MODELS_CHANGED=1
   log "models: set changed"
+}
+
+# Fetch the sandbox VM images (base/role rootfs + guest kernel) into <data_dir>/images.
+# Mirrors deploy_models: azcopy with ifSourceNewer, gated on WIAB_IMAGES_VERSION so a version
+# bump (after rebuilding an image) re-fetches. No backend restart — the VM runtime reads these
+# at microVM launch. Skipped entirely when WIAB_IMAGES_URL is empty.
+deploy_images() {
+  local data_dir images_dir file
+  [ -n "${WIAB_IMAGES_URL:-}" ] || { log "images: WIAB_IMAGES_URL unset, skip"; return 0; }
+
+  if [ "$FORCE" -ne 1 ] && [ "$(get_recorded WIAB_IMAGES_VERSION)" = "${WIAB_IMAGES_VERSION:-}" ]; then
+    log "images: version ${WIAB_IMAGES_VERSION:-unset} unchanged, skip"
+    return 0
+  fi
+
+  data_dir="${WIAB_DATA_DIR:-/var/lib/wiab}"
+  images_dir="$data_dir/images"
+  ensure_azcopy
+  install -d -o wiab -g wiab "$images_dir"
+  for file in ${WIAB_IMAGE_FILES:-}; do
+    log "images: fetching $file"
+    azcopy copy "$(images_blob_url "$file")" "$images_dir/$file" --overwrite=ifSourceNewer
+    chown wiab:wiab "$images_dir/$file"
+  done
+  set_recorded WIAB_IMAGES_VERSION "${WIAB_IMAGES_VERSION:-}"
+  log "images: version ${WIAB_IMAGES_VERSION:-unset} in place"
 }
 
 deploy_backend() {
@@ -284,6 +322,8 @@ deploy_frontend() {
 
 # Models first, so a new model file + synced env are in place before any backend restart.
 deploy_models
+# Sandbox VM images (independent of the backend; no restart needed).
+deploy_images
 deploy_backend "$BACKEND_SPEC"
 deploy_frontend "$FRONTEND_SPEC"
 
