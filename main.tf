@@ -48,6 +48,10 @@ locals {
     wiab_data_dir      = var.wiab_data_dir
     wiab_models_url    = var.wiab_models_url
     model_env_lines    = local.model_env_lines
+    wiab_images_url    = var.wiab_images_url
+    vm_image_files_csv = join(" ", var.vm_image_files)
+    vm_images_version  = var.vm_images_version
+    microvm_subnet     = var.microvm_subnet
   })
 
   network_config = templatefile("${path.module}/templates/network-config.yaml.tftpl", {
@@ -281,6 +285,9 @@ resource "null_resource" "deploy_app" {
     models           = jsonencode(var.models)
     models_url       = var.wiab_models_url
     data_dir         = var.wiab_data_dir
+    images_url       = var.wiab_images_url
+    image_files      = join(" ", var.vm_image_files)
+    images_version   = var.vm_images_version
   }
 
   connection {
@@ -298,9 +305,12 @@ resource "null_resource" "deploy_app" {
         # Refresh model config in provision.env (idempotent: drop old model lines, append
         # current). The role-flag regex only matches single-token model roles (WIAB_LLAMA_*,
         # WIAB_WHISPER_*), not the multi-token auth flags which live in wiab.env/oidc.env.
-        "sudo sed -i '/^WIAB_DATA_DIR=/d;/^WIAB_MODELS_URL=/d;/^WIAB_[A-Z0-9]*_ENABLED=/d;/^WIAB_[A-Z0-9]*_MODEL_FILE=/d' /etc/wiab/provision.env",
+        "sudo sed -i '/^WIAB_DATA_DIR=/d;/^WIAB_MODELS_URL=/d;/^WIAB_[A-Z0-9]*_ENABLED=/d;/^WIAB_[A-Z0-9]*_MODEL_FILE=/d;/^WIAB_IMAGES_URL=/d;/^WIAB_IMAGE_FILES=/d;/^WIAB_IMAGES_VERSION=/d' /etc/wiab/provision.env",
         "echo 'WIAB_DATA_DIR=${var.wiab_data_dir}' | sudo tee -a /etc/wiab/provision.env >/dev/null",
         "echo \"WIAB_MODELS_URL='${var.wiab_models_url}'\" | sudo tee -a /etc/wiab/provision.env >/dev/null",
+        "echo \"WIAB_IMAGES_URL='${var.wiab_images_url}'\" | sudo tee -a /etc/wiab/provision.env >/dev/null",
+        "echo \"WIAB_IMAGE_FILES='${join(" ", var.vm_image_files)}'\" | sudo tee -a /etc/wiab/provision.env >/dev/null",
+        "echo 'WIAB_IMAGES_VERSION=${var.vm_images_version}' | sudo tee -a /etc/wiab/provision.env >/dev/null",
       ],
       [for line in local.model_env_lines : "echo '${line}' | sudo tee -a /etc/wiab/provision.env >/dev/null"],
       [

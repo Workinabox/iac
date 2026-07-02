@@ -1,0 +1,16 @@
+[Unit]
+Description=WorkInABox guest network bring-up (from kernel cmdline ip=)
+DefaultDependencies=no
+After=systemd-udev-settle.service
+Wants=systemd-udev-settle.service
+Before=network.target sshd.service
+Before=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/wiab-guest-net.sh
+
+[Install]
+WantedBy=multi-user.target

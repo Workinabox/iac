@@ -262,6 +262,38 @@ variable "git_root" {
 }
 
 # ---------------------------------------------------------------------------
+# Sandbox VM images (Firecracker microVM templates). The base + role rootfs images
+# and the guest kernel are built in CI, stored in Azure blob, and fetched via azcopy
+# into <wiab_data_dir>/images by wiab-deploy — on first boot and on every in-place
+# deploy. Bump `vm_images_version` to re-fetch after rebuilding an image. See
+# images/ for the builder and docs/SANDBOX_VM.md for the design.
+# ---------------------------------------------------------------------------
+variable "wiab_images_url" {
+  type        = string
+  description = "Azure blob container URL WITH an embedded SAS token query string holding the microVM images (base.ext4, developer.ext4, vmlinux). Same shape as wiab_models_url. Empty disables image fetching."
+  default     = ""
+  sensitive   = true
+}
+
+variable "vm_image_files" {
+  type        = list(string)
+  description = "Filenames to fetch from wiab_images_url into <wiab_data_dir>/images. The role rootfs images plus the pinned guest kernel."
+  default     = ["base.ext4", "developer.ext4", "vmlinux"]
+}
+
+variable "vm_images_version" {
+  type        = string
+  description = "Bump this after rebuilding/re-uploading images to re-fetch them on the next apply (filenames are stable, so a version bump is what signals a refresh)."
+  default     = "v1"
+}
+
+variable "microvm_subnet" {
+  type        = string
+  description = "CIDR the host NATs for Firecracker microVM tap devices (host-side guest networking). Per-VM taps within it are created by the runtime; provision.sh sets up IP forwarding + masquerade for this range."
+  default     = "172.16.0.0/24"
+}
+
+# ---------------------------------------------------------------------------
 # Firecracker smoke-test artifacts (bump as upstream rotates them)
 # ---------------------------------------------------------------------------
 variable "fc_test_kernel_url" {

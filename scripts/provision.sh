@@ -79,6 +79,38 @@ else
 fi
 
 # ---------------------------------------------------------------------------
+# 2b. microVM host networking (guest side is set up per-VM by the runtime later)
+#     Firecracker microVMs each get a tap device on the ${WIAB_MICROVM_SUBNET} range
+#     (taps are created by the VM runtime at launch — see docs/SANDBOX_VM.md). Here we
+#     do the one-time host setup: enable IPv4 forwarding and NAT-masquerade that range
+#     out the primary interface so guests can reach the network.
+# ---------------------------------------------------------------------------
+log "configuring microVM host networking for ${WIAB_MICROVM_SUBNET}"
+echo 'net.ipv4.ip_forward=1' > /etc/sysctl.d/99-wiab-microvm.conf
+sysctl --system >/dev/null
+
+# ufw must forward (not just filter in/out) for routed guest traffic.
+sed -i 's/^DEFAULT_FORWARD_POLICY=.*/DEFAULT_FORWARD_POLICY="ACCEPT"/' /etc/default/ufw
+
+# Masquerade the microVM subnet out the default-route interface. Idempotent via a marker;
+# ufw applies the block when it is (re)enabled in section 9.
+MICROVM_IFACE="$(ip route show default | awk '{print $5; exit}')"
+if [ -n "${MICROVM_IFACE}" ] && ! grep -q '# wiab-microvm-nat' /etc/ufw/before.rules; then
+  tmp="$(mktemp)"
+  cat > "$tmp" <<RULES
+# wiab-microvm-nat: NAT masquerade for Firecracker microVMs
+*nat
+:POSTROUTING ACCEPT [0:0]
+-A POSTROUTING -s ${WIAB_MICROVM_SUBNET} -o ${MICROVM_IFACE} -j MASQUERADE
+COMMIT
+
+RULES
+  cat /etc/ufw/before.rules >> "$tmp"
+  mv "$tmp" /etc/ufw/before.rules
+  log "microVM NAT masquerade added (out ${MICROVM_IFACE})"
+fi
+
+# ---------------------------------------------------------------------------
 # 3. wiab system user
 # ---------------------------------------------------------------------------
 id wiab >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin wiab
