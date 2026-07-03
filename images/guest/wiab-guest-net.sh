@@ -70,4 +70,11 @@ if [ -n "${HOSTNAME:-}" ]; then
   hostname "$HOSTNAME" || true
 fi
 
+# --- static DNS -------------------------------------------------------------
+# systemd-resolved is masked in the base image, so nothing else writes /etc/resolv.conf.
+# Point the guest at a public resolver so name resolution works over the NAT'd link.
+# (On the overlay root /etc/resolv.conf is writable — writes land on the per-instance upper.)
+log "writing static /etc/resolv.conf (nameserver 1.1.1.1)"
+printf 'nameserver 1.1.1.1\n' > /etc/resolv.conf || true
+
 log "network ready"

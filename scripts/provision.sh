@@ -10,6 +10,10 @@ set +a
 
 log() { echo "[wiab-provision] $*"; }
 
+# Pin the firecracker + jailer release so the demo boots a known-good VMM (never `latest`).
+# Bump deliberately after testing a new upstream release.
+FC_VERSION="v1.10.1"
+
 # ---------------------------------------------------------------------------
 # 1. Packages
 # ---------------------------------------------------------------------------
@@ -20,6 +24,7 @@ apt-get -o DPkg::Lock::Timeout=300 install -y --no-install-recommends \
   ca-certificates curl jq tar coreutils ufw \
   nginx certbot python3-certbot-nginx \
   qemu-kvm libvirt-daemon-system libvirt-clients bridge-utils cpu-checker \
+  e2fsprogs \
   libssl3 libopus0 \
   postgresql
 update-ca-certificates || true
@@ -35,16 +40,23 @@ log "/dev/kvm present"
 kvm-ok || true
 
 ARCH="$(uname -m)"
-FC_TAG="$(curl -fsSL https://api.github.com/repos/firecracker-microvm/firecracker/releases/latest | jq -r .tag_name)"
-log "installing firecracker ${FC_TAG} (${ARCH})"
+FC_TAG="${FC_VERSION}"
+log "installing firecracker ${FC_TAG} (${ARCH}) [pinned]"
 curl -fsSL -o /tmp/firecracker.tgz \
   "https://github.com/firecracker-microvm/firecracker/releases/download/${FC_TAG}/firecracker-${FC_TAG}-${ARCH}.tgz"
 tar -xzf /tmp/firecracker.tgz -C /tmp
 install -m 0755 "/tmp/release-${FC_TAG}-${ARCH}/firecracker-${FC_TAG}-${ARCH}" /usr/local/bin/firecracker
+# jailer ships in the same tarball; it runs firecracker chrooted/unprivileged (§5).
 if [ -f "/tmp/release-${FC_TAG}-${ARCH}/jailer-${FC_TAG}-${ARCH}" ]; then
   install -m 0755 "/tmp/release-${FC_TAG}-${ARCH}/jailer-${FC_TAG}-${ARCH}" /usr/local/bin/jailer
 fi
 firecracker --version
+
+# vsock host support: the agent<->backend channel needs the host vhost_vsock module.
+# Load it now and on every boot.
+log "loading vhost_vsock kernel module"
+modprobe vhost_vsock || log "WARNING: modprobe vhost_vsock failed (loaded later on reboot)"
+echo 'vhost_vsock' > /etc/modules-load.d/wiab-vhost-vsock.conf
 
 log "firecracker microVM boot smoke test"
 mkdir -p /opt/wiab/fc-test
@@ -111,9 +123,22 @@ RULES
 fi
 
 # ---------------------------------------------------------------------------
-# 3. wiab system user
+# 3. wiab system user + microVM privileges
 # ---------------------------------------------------------------------------
 id wiab >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin wiab
+
+# The backend (running as wiab) needs /dev/kvm to launch Firecracker microVMs.
+usermod -aG kvm wiab
+
+# Locked-down sudoers: wiab may run ONLY the jailer (which launches firecracker chrooted +
+# unprivileged) and `ip` (per-VM tap creation), passwordless. Nothing else. The backend stays
+# otherwise unprivileged. Validate with visudo before installing so a bad file can't lock sudo.
+cat > /etc/sudoers.d/wiab-vmm <<'EOF'
+# WorkInABox VMM privileges — jailer (microVM launch) + ip (tap devices) only.
+wiab ALL=(root) NOPASSWD: /usr/local/bin/jailer, /usr/sbin/ip, /bin/ip
+EOF
+chmod 0440 /etc/sudoers.d/wiab-vmm
+visudo -cf /etc/sudoers.d/wiab-vmm
 
 # ---------------------------------------------------------------------------
 # 4. Local PostgreSQL (persistence backend)
@@ -138,6 +163,7 @@ WIAB_MEDIASOUP_LISTEN_IP=0.0.0.0
 WIAB_MEDIASOUP_ANNOUNCED_ADDRESS=${WIAB_ANNOUNCED_ADDRESS}
 WIAB_PERSISTENCE=postgres
 DATABASE_URL=postgres://wiab:${WIAB_DB_PASSWORD}@localhost:5432/wiab
+WIAB_FIRECRACKER_ENABLED=1
 EOF
 
 cat > /etc/systemd/system/wiab.service <<'EOF'
@@ -148,11 +174,13 @@ Wants=network-online.target
 
 [Service]
 User=wiab
+# kvm group for /dev/kvm (Firecracker microVM launch, §5). NoNewPrivileges must stay OFF:
+# the backend uses sudo (the scoped wiab-vmm rule) to run jailer + ip.
+SupplementaryGroups=kvm
 EnvironmentFile=/etc/wiab/wiab.env
 ExecStart=/usr/local/bin/wiab
 Restart=on-failure
 RestartSec=3
-NoNewPrivileges=true
 
 [Install]
 WantedBy=multi-user.target

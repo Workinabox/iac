@@ -8,11 +8,14 @@ that extends it (Rust + `build-essential`). No GUI/desktop — headless by desig
 
 ```
 images/
-  base/Dockerfile        FROM ubuntu:24.04 — systemd init, sshd, common CLI tools
+  base/Dockerfile        FROM ubuntu:24.04 — systemd init, sshd, wiab login user, agent unit
   developer/Dockerfile   FROM wiab-vm-base — adds Rust toolchain + build-essential
-  guest/                 in-guest init: NIC bring-up unit + overlay run-model docs
+  guest/                 in-guest init: NIC bring-up + DNS unit, wiab-agent unit, run-model docs
   build.sh               docker build -> export -> pack into <template>.ext4
-  kernel/fetch.sh        fetch/pin a Firecracker-compatible x86_64 vmlinux
+  kernel/build.sh        build a pinned custom vmlinux (overlayfs + vsock + cgroups v2) [CI/Linux]
+  kernel/fetch.sh        (legacy) fetch a prebuilt Firecracker CI vmlinux
+  initramfs/build.sh     build the overlay-assembling initramfs (busybox) [CI/Linux]
+  initramfs/init         PID-1 init: assemble overlayfs root, switch_root into systemd
   out/                   build artifacts (gitignored)
 ```
 
@@ -35,31 +38,58 @@ output dir via `OUT_DIR` (default `./out`):
 SIZE_MB=8192 OUT_DIR=/var/tmp/wiab-images ./build.sh developer
 ```
 
-## Kernel
+## Kernel + initramfs (custom boot substrate)
+
+The microVM boots a **custom kernel + initramfs** (not a bare prebuilt CI kernel), because
+the run model needs overlayfs, virtio-vsock, and the options systemd needs as PID 1. Both are
+built in **CI on Linux** — they compile a Linux kernel / build a cpio and **cannot run on
+macOS**.
 
 ```sh
-./kernel/fetch.sh        # -> out/vmlinux (pinned Firecracker CI kernel)
+./kernel/build.sh        # -> out/vmlinux  (pinned kernel source + config fragment)
+./initramfs/build.sh     # -> out/initramfs (busybox cpio.gz that assembles the overlay root)
 ```
 
-The kernel version/URL is pinned at the top of `kernel/fetch.sh` (Firecracker CI
-S3 bucket, matching `scripts/provision.sh`). After download it prints a reminder to
-verify the kernel has `overlayfs`, `virtio-net`, `virtio-blk`, and `ext4`; if
-`overlayfs` is missing a custom kernel build is required (not done here).
+- **`kernel/build.sh`** pins a kernel version at the top and builds `vmlinux` from source with a
+  documented config fragment enabling `CONFIG_OVERLAY_FS`, `CONFIG_VIRTIO_VSOCKETS` (guest side
+  of vsock — the **host** side is `CONFIG_VHOST_VSOCK` / the `vhost_vsock` module loaded by
+  `scripts/provision.sh`), `CONFIG_VIRTIO_BLK`, `CONFIG_VIRTIO_NET`, `CONFIG_EXT4_FS`, and the
+  cgroups-v2/namespaces/etc. that systemd needs.
+- **`initramfs/build.sh`** packs a static busybox + `initramfs/init` into `out/initramfs`.
+  `init` runs as PID 1, mounts the read-only base image, assembles the overlay, and
+  `switch_root`s into systemd (see the drive contract below).
+- `kernel/fetch.sh` remains as a legacy fallback that downloads a prebuilt Firecracker CI
+  kernel; it does **not** guarantee overlayfs/vsock and is not the demo path.
 
 ## Artifacts
 
 | Artifact | Description |
 |---|---|
-| `out/base.ext4` | Headless base rootfs (systemd + sshd + CLI tools). |
+| `out/base.ext4` | Headless base rootfs (systemd + sshd + `wiab` login user + agent unit). |
 | `out/developer.ext4` | Base + Rust toolchain + build-essential. |
-| `out/vmlinux` | Pinned Firecracker-compatible kernel. |
+| `out/vmlinux` | Custom pinned guest kernel (overlayfs + vsock + cgroups v2). |
+| `out/initramfs` | Overlay-assembling initramfs (busybox cpio.gz). |
 
-## Runtime model
+## Runtime model — base is READ-ONLY
 
-Images are **read-only at runtime**: each microVM boots the shared role image
-read-only as `/dev/vda` plus a small per-instance writable overlay as `/dev/vdb`,
-combined via overlayfs so only per-instance deltas are written. See
-[`guest/README.md`](guest/README.md) for the networking + overlay contract.
+The `base.ext4` / `developer.ext4` role images are **read-only at runtime** and shared across
+all running microVMs; a build never copies the multi-GB image per launch. Each microVM boots:
+
+- **`/dev/vda`** — the role image (`base.ext4` / `developer.ext4`), **read-only** → overlay lowerdir.
+- **`/dev/vdb`** — a fresh per-instance overlay ext4 → overlay upperdir + workdir (all writes land here).
+- **`/dev/vdc`** — the per-instance **agent drive** (built by the backend runtime, `mke2fs -d`)
+  holding `wiab-agent` + its config, mounted read-only at `/opt/agent` by `wiab-agent.service`.
+
+The `initramfs` assembles the overlayfs root (lower=vda ro, upper=vdb) and switch_root's into
+systemd, so the base image stays read-only and only per-instance deltas hit `/dev/vdb`. See
+[`guest/README.md`](guest/README.md) for the networking + overlay contract and
+[`initramfs/init`](initramfs/init) for the exact drive wiring.
+
+## Login user
+
+`base/Dockerfile` creates a passwordless-sudo `wiab` login user. Its `authorized_keys` is baked
+from the `SSH_PUBKEY` Docker build ARG (passed by `images.yml` from a repo secret) — **no key is
+hardcoded**. Empty ARG ⇒ the account exists but has no key (no ssh login).
 
 ## Distribution
 

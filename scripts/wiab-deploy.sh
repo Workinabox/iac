@@ -216,6 +216,39 @@ deploy_images() {
   log "images: version ${WIAB_IMAGES_VERSION:-unset} in place"
 }
 
+# Stage the in-guest agent binary (wiab-agent) into /var/lib/wiab/agent/. It ships in the
+# SAME backend GitHub release as the server binary (WIAB_BACKEND_REPO), as a raw asset named
+# wiab-agent-<tag>-x86_64-linux-gnu (mirrors the backend tarball naming). The VM runtime copies
+# this binary onto each microVM's per-instance agent drive (/dev/vdc) at launch, so it just
+# needs to sit on disk owned by wiab — no service restart. Skipped when backend spec is skip.
+deploy_agent() {
+  local spec="$1"
+  [ "$spec" = "skip" ] && { log "agent: skip"; return 0; }
+
+  local json tag url tmp agent_dir
+  json="$(release_json "$WIAB_BACKEND_REPO" "$spec")"
+  tag="$(echo "$json" | jq -r '.tag_name')"
+  [ -n "$tag" ] && [ "$tag" != "null" ] || { log "FATAL: agent release '$spec' not found"; exit 1; }
+  if [ "$FORCE" -ne 1 ] && [ "$(get_recorded WIAB_AGENT_VERSION)" = "$tag" ]; then
+    log "agent: already $tag, skip"; return 0
+  fi
+
+  url="$(echo "$json" | jq -r '.assets[] | select(.name|test("^wiab-agent-.*x86_64-linux-gnu$")) | .browser_download_url')"
+  if [ -z "$url" ] || [ "$url" = "null" ]; then
+    log "WARNING: backend release $tag has no wiab-agent asset — skipping agent staging"
+    return 0
+  fi
+
+  tmp="$(mktmp)"
+  log "agent: downloading $tag"
+  curl -fsSL -o "$tmp/wiab-agent" "$url"
+  agent_dir="${WIAB_DATA_DIR:-/var/lib/wiab}/agent"
+  install -d -o wiab -g wiab "$agent_dir"
+  install -m 0755 -o wiab -g wiab "$tmp/wiab-agent" "$agent_dir/wiab-agent"
+  set_recorded WIAB_AGENT_VERSION "$tag"
+  log "agent: $tag staged at $agent_dir/wiab-agent"
+}
+
 deploy_backend() {
   local spec="$1"
   [ "$spec" = "skip" ] && { log "backend: skip"; return 0; }
@@ -324,6 +357,8 @@ deploy_frontend() {
 deploy_models
 # Sandbox VM images (independent of the backend; no restart needed).
 deploy_images
+# In-guest agent binary (from the backend release; staged for the VM runtime, no restart).
+deploy_agent "$BACKEND_SPEC"
 deploy_backend "$BACKEND_SPEC"
 deploy_frontend "$FRONTEND_SPEC"
 
