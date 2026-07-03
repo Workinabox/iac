@@ -23,7 +23,7 @@ log() { echo "[wiab-kernel-build] $*"; }
 # --- pinned kernel ----------------------------------------------------------
 # Pin one kernel version for the whole project (image builds + host boot agree on it).
 # 6.1 is a current LTS: modern enough for cgroups v2 / systemd, still Firecracker-friendly.
-KERNEL_VERSION="6.1.90"
+KERNEL_VERSION="6.1.176"
 KERNEL_MAJOR="${KERNEL_VERSION%%.*}"
 KERNEL_TARBALL="linux-${KERNEL_VERSION}.tar.xz"
 KERNEL_URL="https://cdn.kernel.org/pub/linux/kernel/v${KERNEL_MAJOR}.x/${KERNEL_TARBALL}"
