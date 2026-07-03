@@ -20,13 +20,21 @@ set -euo pipefail
 
 log() { echo "[wiab-kernel-build] $*"; }
 
-# --- pinned kernel ----------------------------------------------------------
-# Pin one kernel version for the whole project (image builds + host boot agree on it).
-# 6.1 is a current LTS: modern enough for cgroups v2 / systemd, still Firecracker-friendly.
-KERNEL_VERSION="6.1.176"
+# --- kernel version ---------------------------------------------------------
+# Track the 6.1 LTS series (modern enough for cgroups v2 / systemd, still Firecracker-
+# friendly). Resolve the CURRENT 6.1 point release from kernel.org at build time rather than
+# hardcoding a number: kernel.org rolls the point release forward and removes the tarball for
+# the previous one, so any hardcoded pin eventually 404s. releases.json is authoritative.
+KERNEL_SERIES="6.1"
+KERNEL_VERSION="$(curl -fsSL https://www.kernel.org/releases.json 2>/dev/null \
+  | jq -r --arg s "${KERNEL_SERIES}." 'first(.releases[] | select(.version | startswith($s)) | .version)')"
+if [ -z "${KERNEL_VERSION}" ] || [ "${KERNEL_VERSION}" = "null" ]; then
+  log "FATAL: could not resolve current ${KERNEL_SERIES} release from kernel.org releases.json"
+  exit 1
+fi
 KERNEL_MAJOR="${KERNEL_VERSION%%.*}"
 KERNEL_TARBALL="linux-${KERNEL_VERSION}.tar.xz"
-KERNEL_URL="https://cdn.kernel.org/pub/linux/kernel/v${KERNEL_MAJOR}.x/${KERNEL_TARBALL}"
+log "resolved current ${KERNEL_SERIES} LTS: ${KERNEL_VERSION}"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 OUT_DIR="${OUT_DIR:-$SCRIPT_DIR/../out}"
@@ -109,7 +117,18 @@ FRAG
 WORKDIR="$(mktemp -d)"
 trap 'rm -f "$FRAGMENT"; rm -rf "$WORKDIR"' EXIT
 log "fetching linux ${KERNEL_VERSION}"
-curl -fsSL -o "$WORKDIR/$KERNEL_TARBALL" "$KERNEL_URL"
+# Try the CDN, its edge mirror, then the www redirect. Print each mirror's HTTP status on
+# failure so a stubborn fetch is diagnosable from the CI log.
+fetched=0
+for host in cdn.kernel.org mirrors.edge.kernel.org www.kernel.org; do
+  url="https://${host}/pub/linux/kernel/v${KERNEL_MAJOR}.x/${KERNEL_TARBALL}"
+  log "trying ${url}"
+  if curl -fSL --retry 3 --retry-delay 2 -o "$WORKDIR/$KERNEL_TARBALL" "$url"; then
+    log "downloaded from ${host}"; fetched=1; break
+  fi
+  log "  ${host} -> HTTP $(curl -s -o /dev/null -w '%{http_code}' "$url" 2>/dev/null || echo error)"
+done
+[ "$fetched" = 1 ] || { log "FATAL: could not download ${KERNEL_TARBALL} from any mirror"; exit 1; }
 log "extracting"
 tar -xf "$WORKDIR/$KERNEL_TARBALL" -C "$WORKDIR"
 SRC="$WORKDIR/linux-${KERNEL_VERSION}"
