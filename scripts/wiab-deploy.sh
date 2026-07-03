@@ -261,8 +261,11 @@ deploy_backend() {
     log "backend: already $tag, skip"; return 0
   fi
 
-  tgz="$(echo "$json" | jq -r '.assets[] | select(.name|test("x86_64-linux-gnu\\.tar\\.gz$")) | .browser_download_url')"
-  sha="$(echo "$json" | jq -r '.assets[] | select(.name|test("x86_64-linux-gnu\\.sha256$")) | .browser_download_url')"
+  # Anchor to the server assets (wiab-v...), not the wiab-agent-v... assets in the same release:
+  # an unanchored ...sha256$ match returns BOTH the wiab and wiab-agent .sha256 URLs, and the
+  # two-line result makes `curl "$sha"` fail with "malformed URL", aborting the deploy.
+  tgz="$(echo "$json" | jq -r '.assets[] | select(.name|test("^wiab-v.*x86_64-linux-gnu\\.tar\\.gz$")) | .browser_download_url')"
+  sha="$(echo "$json" | jq -r '.assets[] | select(.name|test("^wiab-v.*x86_64-linux-gnu\\.sha256$")) | .browser_download_url')"
   [ -n "$tgz" ] && [ "$tgz" != "null" ] || { log "FATAL: backend $tag has no tarball asset"; exit 1; }
 
   tmp="$(mktmp)"
