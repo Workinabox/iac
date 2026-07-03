@@ -32,8 +32,6 @@ if [ -z "${KERNEL_VERSION}" ] || [ "${KERNEL_VERSION}" = "null" ]; then
   log "FATAL: could not resolve current ${KERNEL_SERIES} release from kernel.org releases.json"
   exit 1
 fi
-KERNEL_MAJOR="${KERNEL_VERSION%%.*}"
-KERNEL_TARBALL="linux-${KERNEL_VERSION}.tar.xz"
 log "resolved current ${KERNEL_SERIES} LTS: ${KERNEL_VERSION}"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -117,20 +115,15 @@ FRAG
 WORKDIR="$(mktemp -d)"
 trap 'rm -f "$FRAGMENT"; rm -rf "$WORKDIR"' EXIT
 log "fetching linux ${KERNEL_VERSION}"
-# Try the CDN, its edge mirror, then the www redirect. Print each mirror's HTTP status on
-# failure so a stubborn fetch is diagnosable from the CI log.
-fetched=0
-for host in cdn.kernel.org mirrors.edge.kernel.org www.kernel.org; do
-  url="https://${host}/pub/linux/kernel/v${KERNEL_MAJOR}.x/${KERNEL_TARBALL}"
-  log "trying ${url}"
-  if curl -fSL --retry 3 --retry-delay 2 -o "$WORKDIR/$KERNEL_TARBALL" "$url"; then
-    log "downloaded from ${host}"; fetched=1; break
-  fi
-  log "  ${host} -> HTTP $(curl -s -o /dev/null -w '%{http_code}' "$url" 2>/dev/null || echo error)"
-done
-[ "$fetched" = 1 ] || { log "FATAL: could not download ${KERNEL_TARBALL} from any mirror"; exit 1; }
+# kernel.org advertises the current point release in releases.json but its CDN does not reliably
+# serve that tarball to CI runners (persistent 404s across cdn/edge/www). GitHub's stable-tree
+# mirror (gregkh/linux) carries the same vX.Y.Z tags and its codeload archive IS reachable, so
+# pull the tag archive from there. The archive extracts to linux-${KERNEL_VERSION}/.
+ARCHIVE="$WORKDIR/linux-${KERNEL_VERSION}.tar.gz"
+curl -fSL --retry 3 --retry-delay 2 -o "$ARCHIVE" \
+  "https://codeload.github.com/gregkh/linux/tar.gz/refs/tags/v${KERNEL_VERSION}"
 log "extracting"
-tar -xf "$WORKDIR/$KERNEL_TARBALL" -C "$WORKDIR"
+tar -xf "$ARCHIVE" -C "$WORKDIR"
 SRC="$WORKDIR/linux-${KERNEL_VERSION}"
 
 # --- configure --------------------------------------------------------------
