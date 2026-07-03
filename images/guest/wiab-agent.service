@@ -1,0 +1,25 @@
+[Unit]
+Description=WorkInABox in-guest agent (wiab-agent)
+# The agent binary + its config live on the read-only agent drive (/dev/vdc), built by the
+# backend runtime at launch. Bring up networking first so the agent can reach the backend.
+After=wiab-guest-net.service
+Wants=wiab-guest-net.service
+# Mount the agent drive as part of this unit's lifecycle.
+RequiresMountsFor=/opt/agent
+
+[Service]
+Type=simple
+# Mount /dev/vdc (agent drive) read-only at /opt/agent. If the drive is absent (e.g. a base
+# image booted without an agent drive), fail this unit gracefully instead of crash-looping the
+# whole VM: mount/exec failures are contained by Restart=no below.
+ExecStartPre=/bin/mkdir -p /opt/agent
+ExecStartPre=/bin/mount -t ext4 -o ro /dev/vdc /opt/agent
+# The runtime places the agent binary + config on the drive; just exec it.
+ExecStart=/opt/agent/wiab-agent
+ExecStopPost=-/bin/umount /opt/agent
+# Do NOT restart on failure: a missing/broken agent drive must not spin the VM. It logs to the
+# journal (journalctl -u wiab-agent) and the unit simply goes inactive/failed.
+Restart=no
+
+[Install]
+WantedBy=multi-user.target

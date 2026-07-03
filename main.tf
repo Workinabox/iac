@@ -20,6 +20,10 @@ locals {
   google_enabled = var.google_client_id != "" && var.google_client_secret != ""
   oidc_enabled   = var.oidc_issuer != "" && var.oidc_client_id != "" && var.oidc_client_secret != ""
 
+  # Demo SSH pubkey baked into the guest images (images.yml build ARG). Fall back to the host's
+  # authorized key so a single key works everywhere unless overridden.
+  ssh_pubkey = var.ssh_pubkey != "" ? var.ssh_pubkey : var.ssh_authorized_key
+
   # Per-role model env lines (role LLAMA -> WIAB_LLAMA_ENABLED / WIAB_LLAMA_MODEL_FILE),
   # written verbatim into provision.env on first boot and refreshed on each in-place deploy.
   model_env_lines = flatten([
@@ -52,6 +56,7 @@ locals {
     vm_image_files_csv = join(" ", var.vm_image_files)
     vm_images_version  = var.vm_images_version
     microvm_subnet     = var.microvm_subnet
+    ssh_pubkey         = local.ssh_pubkey
   })
 
   network_config = templatefile("${path.module}/templates/network-config.yaml.tftpl", {

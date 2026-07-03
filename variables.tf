@@ -96,6 +96,12 @@ variable "ssh_authorized_key" {
   description = "Public SSH key injected for the ubuntu user"
 }
 
+variable "ssh_pubkey" {
+  type        = string
+  description = "Demo SSH public key baked into the microVM guest images (the `wiab` login user's authorized_keys). Passed as the SSH_PUBKEY Docker build ARG in images.yml; threaded here so the host provisioning can reference it. Defaults to ssh_authorized_key when left empty (see main.tf)."
+  default     = ""
+}
+
 # ---------------------------------------------------------------------------
 # Application config
 # ---------------------------------------------------------------------------
@@ -270,15 +276,15 @@ variable "git_root" {
 # ---------------------------------------------------------------------------
 variable "wiab_images_url" {
   type        = string
-  description = "Azure blob container URL WITH an embedded SAS token query string holding the microVM images (base.ext4, developer.ext4, vmlinux). Same shape as wiab_models_url. Empty disables image fetching."
+  description = "Azure blob container URL WITH an embedded SAS token query string holding the microVM images (base.ext4, developer.ext4, vmlinux, initramfs). Same shape as wiab_models_url. Empty disables image fetching."
   default     = ""
   sensitive   = true
 }
 
 variable "vm_image_files" {
   type        = list(string)
-  description = "Filenames to fetch from wiab_images_url into <wiab_data_dir>/images. The role rootfs images plus the pinned guest kernel."
-  default     = ["base.ext4", "developer.ext4", "vmlinux"]
+  description = "Filenames to fetch from wiab_images_url into <wiab_data_dir>/images. The role rootfs images plus the pinned guest kernel + initramfs."
+  default     = ["base.ext4", "developer.ext4", "vmlinux", "initramfs"]
 }
 
 variable "vm_images_version" {

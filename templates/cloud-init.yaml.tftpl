@@ -32,6 +32,7 @@ write_files:
       WIAB_IMAGE_FILES='${vm_image_files_csv}'
       WIAB_IMAGES_VERSION=${vm_images_version}
       WIAB_MICROVM_SUBNET=${microvm_subnet}
+      WIAB_SSH_PUBKEY='${ssh_pubkey}'
 %{ for line in model_env_lines ~}
       ${line}
 %{ endfor ~}

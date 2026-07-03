@@ -1,0 +1,132 @@
+#!/usr/bin/env bash
+# Build a pinned, Firecracker-compatible x86_64 `vmlinux` from kernel source.
+#
+# WHY a custom build (vs kernel/fetch.sh's prebuilt CI kernel): the WorkInABox run
+# model needs a guest kernel that supports overlayfs (read-only base + per-instance
+# overlay), virtio-vsock (agent <-> backend channel), and the options systemd needs as
+# PID 1 (cgroups v2, etc.). The prebuilt Firecracker CI kernels do not guarantee all of
+# these built-in, so we compile our own with the config fragment below.
+#
+# LINUX / CI ONLY. This compiles a Linux kernel and CANNOT run on macOS — it is meant to
+# run in CI (Ubuntu) or on a Linux box with the kernel build toolchain installed. It only
+# produces the artifact (out/vmlinux); it does not upload it.
+#
+# Usage:
+#   ./build.sh                     # -> out/vmlinux
+#   OUT_DIR=<dir> ./build.sh
+#
+# Requires (Ubuntu): build-essential bc bison flex libelf-dev libssl-dev cpio curl xz-utils.
+set -euo pipefail
+
+log() { echo "[wiab-kernel-build] $*"; }
+
+# --- pinned kernel ----------------------------------------------------------
+# Pin one kernel version for the whole project (image builds + host boot agree on it).
+# 6.1 is a current LTS: modern enough for cgroups v2 / systemd, still Firecracker-friendly.
+KERNEL_VERSION="6.1.90"
+KERNEL_MAJOR="${KERNEL_VERSION%%.*}"
+KERNEL_TARBALL="linux-${KERNEL_VERSION}.tar.xz"
+KERNEL_URL="https://cdn.kernel.org/pub/linux/kernel/v${KERNEL_MAJOR}.x/${KERNEL_TARBALL}"
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+OUT_DIR="${OUT_DIR:-$SCRIPT_DIR/../out}"
+DEST="$OUT_DIR/vmlinux"
+JOBS="${JOBS:-$(nproc 2>/dev/null || echo 2)}"
+
+if [ "$(uname -s)" != "Linux" ]; then
+  log "FATAL: this builds a Linux kernel and only runs on Linux (CI). Host is $(uname -s)."
+  exit 1
+fi
+
+# --- config fragment --------------------------------------------------------
+# Merged on top of the kernel's own `make defconfig` baseline. Every option here is
+# built-in (=y, not a module) so the guest boots from vmlinux + initramfs with no
+# module loading. Grouped by why WorkInABox needs it.
+FRAGMENT="$(mktemp)"
+trap 'rm -f "$FRAGMENT"' EXIT
+cat > "$FRAGMENT" <<'FRAG'
+# --- overlayfs: read-only base image (lowerdir) + per-instance overlay (upper/work) ---
+CONFIG_OVERLAY_FS=y
+
+# --- virtio-vsock: in-guest agent <-> backend channel (guest side of vsock) ---
+# The HOST side needs CONFIG_VHOST_VSOCK (the `vhost_vsock` module, loaded by
+# scripts/provision.sh). This kernel is the GUEST, so it only needs the virtio driver.
+CONFIG_VSOCKETS=y
+CONFIG_VIRTIO_VSOCKETS=y
+
+# --- virtio transport + block/net devices (Firecracker exposes virtio over MMIO) ---
+CONFIG_VIRTIO=y
+CONFIG_VIRTIO_MMIO=y
+CONFIG_VIRTIO_PCI=y
+CONFIG_VIRTIO_BLK=y
+CONFIG_VIRTIO_NET=y
+
+# --- filesystems: ext4 for /dev/vda (base) and /dev/vdb/vdc (overlay + agent drive) ---
+CONFIG_EXT4_FS=y
+
+# --- initramfs + early boot (assemble the overlay root, switch_root into systemd) ---
+CONFIG_BLK_DEV_INITRD=y
+CONFIG_DEVTMPFS=y
+CONFIG_DEVTMPFS_MOUNT=y
+CONFIG_TMPFS=y
+CONFIG_TMPFS_POSIX_ACL=y
+CONFIG_TMPFS_XATTR=y
+
+# --- kernel IP autoconfiguration for the `ip=` boot arg (guest networking) ---
+CONFIG_IP_PNP=y
+
+# --- options systemd needs as PID 1 (cgroups v2 unified hierarchy + friends) ---
+CONFIG_CGROUPS=y
+CONFIG_CGROUP_SCHED=y
+CONFIG_CGROUP_PIDS=y
+CONFIG_MEMCG=y
+CONFIG_CPUSETS=y
+CONFIG_NAMESPACES=y
+CONFIG_NET_NS=y
+CONFIG_PID_NS=y
+CONFIG_IPC_NS=y
+CONFIG_UTS_NS=y
+CONFIG_USER_NS=y
+CONFIG_INOTIFY_USER=y
+CONFIG_SIGNALFD=y
+CONFIG_TIMERFD=y
+CONFIG_EPOLL=y
+CONFIG_FHANDLE=y
+CONFIG_SECCOMP=y
+CONFIG_SECCOMP_FILTER=y
+CONFIG_FANOTIFY=y
+CONFIG_CRYPTO_USER_API_HASH=y
+CONFIG_PROC_FS=y
+CONFIG_SYSFS=y
+CONFIG_AUTOFS_FS=y
+
+# --- keep the console usable for boot logs / debugging ---
+CONFIG_SERIAL_8250=y
+CONFIG_SERIAL_8250_CONSOLE=y
+FRAG
+
+# --- fetch source -----------------------------------------------------------
+WORKDIR="$(mktemp -d)"
+trap 'rm -f "$FRAGMENT"; rm -rf "$WORKDIR"' EXIT
+log "fetching linux ${KERNEL_VERSION}"
+curl -fsSL -o "$WORKDIR/$KERNEL_TARBALL" "$KERNEL_URL"
+log "extracting"
+tar -xf "$WORKDIR/$KERNEL_TARBALL" -C "$WORKDIR"
+SRC="$WORKDIR/linux-${KERNEL_VERSION}"
+
+# --- configure --------------------------------------------------------------
+log "make defconfig + merging WorkInABox fragment"
+make -C "$SRC" defconfig
+# merge_config.sh applies our fragment on top of .config and re-runs olddefconfig so
+# any option our fragment implies is resolved.
+"$SRC/scripts/kconfig/merge_config.sh" -m -O "$SRC" "$SRC/.config" "$FRAGMENT"
+make -C "$SRC" olddefconfig
+
+# --- build ------------------------------------------------------------------
+log "building vmlinux (-j${JOBS})"
+make -C "$SRC" -j"${JOBS}" vmlinux
+
+mkdir -p "$OUT_DIR"
+install -m 0644 "$SRC/vmlinux" "$DEST"
+log "done: $DEST ($(du -h "$DEST" | cut -f1))"
+log "kernel ${KERNEL_VERSION} with overlayfs + virtio-vsock + virtio-blk/net + ext4 + cgroups v2"

@@ -82,9 +82,11 @@ build_template() {
   size_mb="${SIZE_MB:-$(default_size "$template")}"
   ext4="$OUT_DIR/$template.ext4"
 
-  # Build context is images/ so the Dockerfiles can COPY guest/*.
+  # Build context is images/ so the Dockerfiles can COPY guest/*. SSH_PUBKEY (the demo login
+  # key baked into base/Dockerfile's wiab user) is passed through as a build-arg; empty is fine
+  # (the account is created with no authorized_keys, so no key is ever hardcoded).
   log "building docker image $image (context $SCRIPT_DIR, dockerfile $dockerfile)"
-  docker build -t "$image" -f "$dockerfile" "$SCRIPT_DIR"
+  docker build --build-arg SSH_PUBKEY="${SSH_PUBKEY:-}" -t "$image" -f "$dockerfile" "$SCRIPT_DIR"
 
   mkdir -p "$OUT_DIR"
   local workdir
