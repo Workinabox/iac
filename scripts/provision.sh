@@ -130,12 +130,38 @@ id wiab >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/n
 # The backend (running as wiab) needs /dev/kvm to launch Firecracker microVMs.
 usermod -aG kvm wiab
 
+# Privileged microVM control helper: the jail chroot (and its firecracker API socket) is owned by
+# the jail uid, so the backend (wiab) can neither send the VM a graceful shutdown nor signal it.
+# This tiny root helper does exactly those two things, only for a validated VM id + its own jail
+# path — so wiab gets VM control without broad privilege.
+cat > /usr/local/bin/wiab-vmm-ctl <<'EOF'
+#!/usr/bin/env bash
+# WorkInABox microVM control helper — runs as root via the scoped wiab-vmm sudoers.
+set -euo pipefail
+id="${1:-}"; action="${2:-}"
+[[ "$id" =~ ^VM-[0-9]+$ ]] || { echo "wiab-vmm-ctl: invalid vm id" >&2; exit 2; }
+sock="/srv/jailer/firecracker/${id}/root/firecracker.sock"
+case "$action" in
+  ctrl-alt-del)
+    [ -S "$sock" ] || { echo "wiab-vmm-ctl: no api socket for ${id}" >&2; exit 1; }
+    curl -fsS --unix-socket "$sock" -X PUT http://localhost/actions \
+      -H 'Content-Type: application/json' -d '{"action_type":"SendCtrlAltDel"}' ;;
+  kill)
+    pkill -TERM -f "firecracker --id ${id}" 2>/dev/null || true
+    sleep 2
+    pkill -KILL -f "firecracker --id ${id}" 2>/dev/null || true ;;
+  *) echo "wiab-vmm-ctl: unknown action '${action}'" >&2; exit 2 ;;
+esac
+EOF
+chmod 0755 /usr/local/bin/wiab-vmm-ctl
+
 # Locked-down sudoers: wiab may run ONLY the jailer (which launches firecracker chrooted +
-# unprivileged) and `ip` (per-VM tap creation), passwordless. Nothing else. The backend stays
-# otherwise unprivileged. Validate with visudo before installing so a bad file can't lock sudo.
+# unprivileged), `ip` (per-VM tap creation), and wiab-vmm-ctl (graceful stop / kill of a jailed
+# VM), passwordless. Nothing else. Validate with visudo before installing so a bad file can't lock
+# sudo.
 cat > /etc/sudoers.d/wiab-vmm <<'EOF'
-# WorkInABox VMM privileges — jailer (microVM launch) + ip (tap devices) only.
-wiab ALL=(root) NOPASSWD: /usr/local/bin/jailer, /usr/sbin/ip, /bin/ip
+# WorkInABox VMM privileges — jailer + ip + the microVM control helper only.
+wiab ALL=(root) NOPASSWD: /usr/local/bin/jailer, /usr/sbin/ip, /bin/ip, /usr/local/bin/wiab-vmm-ctl
 EOF
 chmod 0440 /etc/sudoers.d/wiab-vmm
 visudo -cf /etc/sudoers.d/wiab-vmm
