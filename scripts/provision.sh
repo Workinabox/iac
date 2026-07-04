@@ -131,8 +131,8 @@ id wiab >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/n
 usermod -aG kvm wiab
 
 # Privileged microVM control helper: the jail chroot (and its firecracker API socket) is owned by
-# the jail uid, so the backend (wiab) can neither send the VM a graceful shutdown nor signal it.
-# This tiny root helper does exactly those two things, only for a validated VM id + its own jail
+# the jail uid, so the backend (wiab) can't send the VM a graceful shutdown, signal it, or delete
+# its jail dir. This tiny root helper does exactly those, only for a validated VM id + its own jail
 # path — so wiab gets VM control without broad privilege.
 cat > /usr/local/bin/wiab-vmm-ctl <<'EOF'
 #!/usr/bin/env bash
@@ -150,6 +150,10 @@ case "$action" in
     pkill -TERM -f "firecracker --id ${id}" 2>/dev/null || true
     sleep 2
     pkill -KILL -f "firecracker --id ${id}" 2>/dev/null || true ;;
+  cleanup)
+    # Remove the jail chroot on shutdown; jailer chowns it to the jail uid, so the backend
+    # (wiab) can't delete it and each stopped VM would otherwise leak its ~GB overlay.
+    rm -rf "/srv/jailer/firecracker/${id}" 2>/dev/null || true ;;
   *) echo "wiab-vmm-ctl: unknown action '${action}'" >&2; exit 2 ;;
 esac
 EOF
