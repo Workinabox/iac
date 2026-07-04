@@ -140,6 +140,10 @@ EOF
 chmod 0440 /etc/sudoers.d/wiab-vmm
 visudo -cf /etc/sudoers.d/wiab-vmm
 
+# Jail base dir the VM runtime chroots under: the backend (running as wiab) creates and populates
+# a per-VM <base>/firecracker/<id>/root chroot here, so wiab must own it.
+install -d -o wiab -g wiab -m 0755 /srv/jailer
+
 # ---------------------------------------------------------------------------
 # 4. Local PostgreSQL (persistence backend)
 # ---------------------------------------------------------------------------
