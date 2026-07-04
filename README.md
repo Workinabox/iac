@@ -78,6 +78,15 @@ Notes:
 - **certbot is non-fatal.** If DNS/NAT aren't ready at apply time the host comes
   up HTTP-only; re-run the `certbot --nginx ...` line from the provision log once
   ready.
+- **HSTS deliberately not set (deferred future work).** The host serves HTTPS with
+  an `http→https` redirect but sends no `Strict-Transport-Security` header. HSTS
+  wouldn't let us close port 80 anyway (still needed for Let's Encrypt HTTP-01
+  renewal and the first-visit redirect), and it only protects repeat visits *per
+  browser* — the first visit still hits port 80 unless you also `preload`, which is a
+  sticky, hard-to-undo commitment not worth it for a demo. Revisit if this becomes a
+  real production surface or you want SSL-strip hardening for repeat visitors: add
+  `add_header Strict-Transport-Security "max-age=..." always;` to the nginx 443 block
+  (ramp `max-age` up from a low value), and consider `preload` at that point.
 - **WebRTC media (mediasoup)** is UDP straight to the host and uses an unbounded
   port range in the current backend, so the firewall opens `10000-59999/udp` as a
   pragmatic compromise. WebRTC does **not** go through nginx.
