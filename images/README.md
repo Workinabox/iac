@@ -16,8 +16,31 @@ images/
   kernel/fetch.sh        (legacy) fetch a prebuilt Firecracker CI vmlinux
   initramfs/build.sh     build the overlay-assembling initramfs (busybox) [CI/Linux]
   initramfs/init         PID-1 init: assemble overlayfs root, switch_root into systemd
+  agent/                 agent-native CONTAINER images for the Docker VmRuntime (see below)
   out/                   build artifacts (gitignored)
 ```
+
+## Agent-native container images (`agent/`)
+
+Separate from the Firecracker rootfs above: these are ordinary OCI images the **Docker
+`VmRuntime`** launches (one container per agent) on hosts without KVM — local, CI, and prod.
+The wiab-agent binary is the container `ENTRYPOINT` (no systemd), configured via env
+(`WIAB_AGENT_ID`, `WIAB_MODEL_ENDPOINT`).
+
+```
+agent/
+  agent-base/Dockerfile       FROM ubuntu:24.04 — CLI tooling + non-root user + wiab-agent entrypoint
+  agent-developer/Dockerfile  FROM wiab-agent-base — adds Rust toolchain + build-essential
+  build.sh                    docker build base then developer (stages the wiab-agent binary)
+```
+
+```sh
+agent/build.sh base        # -> wiab-agent-base:latest
+agent/build.sh developer   # builds base first -> wiab-agent-developer:latest
+```
+
+The tags (`wiab-agent-<template>:latest`) match the runtime defaults
+(`WIAB_DOCKER_IMAGE_PREFIX=wiab-agent-`, `WIAB_DOCKER_IMAGE_TAG=latest`).
 
 ## Build
 
