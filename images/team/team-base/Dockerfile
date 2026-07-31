@@ -31,16 +31,34 @@ RUN curl -fsSL https://deb.nodesource.com/setup_22.x | bash - \
  && claude --version
 
 # uv, then the team package into a system-wide venv so the wiab-team entrypoint is on PATH
-# for the unprivileged user. Source is staged into this build context by ../build.sh.
-COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
+# for the unprivileged user.
+#
+# A pre-built wheel, staged into this context by ../build.sh — either downloaded from a
+# release or built from a local checkout. Installing a wheel rather than a source tree keeps
+# the two paths identical, and is required in any case: the package derives its version from
+# the git tag, which a source copy without .git cannot supply.
+# uv via its official installer rather than COPY --from=ghcr.io/astral-sh/uv, so the build
+# needs no container-registry access — a stale ghcr credential on the builder otherwise makes
+# the pull fail as denied instead of falling back to anonymous. The sibling agent image
+# installs rustup the same way.
+RUN curl --proto '=https' --tlsv1.2 -fsSL https://astral.sh/uv/install.sh \
+      | env UV_INSTALL_DIR=/usr/local/bin sh \
+ && uv --version
 ENV VIRTUAL_ENV=/opt/wiab-team \
     PATH=/opt/wiab-team/bin:$PATH
-COPY sw-dev-team /src/sw-dev-team
-RUN uv venv "$VIRTUAL_ENV" \
- && uv pip install --python "$VIRTUAL_ENV/bin/python" "/src/sw-dev-team[claude,postgres,forge]" \
- && rm -rf /src /root/.cache \
+ARG TEAM_WHEEL
+COPY ${TEAM_WHEEL} /tmp/${TEAM_WHEEL}
+RUN test -n "$TEAM_WHEEL" || { echo "TEAM_WHEEL build-arg is required; use ../build.sh" >&2; exit 1; } \
+ && uv venv "$VIRTUAL_ENV" \
+ && uv pip install --python "$VIRTUAL_ENV/bin/python" "/tmp/${TEAM_WHEEL}[claude,postgres,forge]" \
+ && rm -rf "/tmp/${TEAM_WHEEL}" /root/.cache \
  && chmod -R a+rX "$VIRTUAL_ENV" \
  && wiab-team --help > /dev/null
+
+# Records exactly which build went in, so a running container can be traced back to a
+# release (or identified as a local dev build by its version suffix).
+LABEL org.opencontainers.image.source="https://github.com/Workinabox/sw-dev-team"
+LABEL com.workinabox.team-wheel="${TEAM_WHEEL}"
 
 # Non-root user the container runs as. The Docker runtime additionally drops all capabilities,
 # sets no-new-privileges, and makes the rootfs read-only (with /tmp and /workspace tmpfs).
