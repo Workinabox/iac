@@ -13,6 +13,7 @@ log() { echo "[wiab-provision] $*"; }
 # Pin the firecracker + jailer release so the demo boots a known-good VMM (never `latest`).
 # Bump deliberately after testing a new upstream release.
 FC_VERSION="v1.10.1"
+NATS_VERSION="v2.14.4"
 
 # ---------------------------------------------------------------------------
 # 1. Packages
@@ -187,6 +188,50 @@ sudo -u postgres psql -tAc "SELECT 1 FROM pg_database WHERE datname='wiab'" | gr
   || sudo -u postgres createdb -O wiab wiab
 
 # ---------------------------------------------------------------------------
+# 4b. NATS (message broker between the backend and its agent teams)
+# ---------------------------------------------------------------------------
+# Bound to loopback: the backend and the agent containers are on this host, and the
+# broker carries work assignments and team control messages. Do not expose it without
+# adding authentication first.
+NATS_ARCH="$(dpkg --print-architecture)"   # amd64 | arm64, matching the release naming
+log "installing nats-server ${NATS_VERSION} (${NATS_ARCH}) [pinned]"
+curl -fsSL -o /tmp/nats-server.tar.gz \
+  "https://github.com/nats-io/nats-server/releases/download/${NATS_VERSION}/nats-server-${NATS_VERSION}-linux-${NATS_ARCH}.tar.gz"
+tar -xzf /tmp/nats-server.tar.gz -C /tmp
+install -m 0755 "/tmp/nats-server-${NATS_VERSION}-linux-${NATS_ARCH}/nats-server" /usr/local/bin/nats-server
+nats-server --version
+
+# JetStream on, so a queued issue survives a broker restart. Store under /var/lib.
+install -d -o wiab -g wiab /var/lib/wiab-nats
+cat > /etc/nats-server.conf <<'EOF'
+host: 127.0.0.1
+port: 4222
+http: 127.0.0.1:8222
+jetstream {
+  store_dir: /var/lib/wiab-nats
+}
+EOF
+
+cat > /etc/systemd/system/nats.service <<'EOF'
+[Unit]
+Description=NATS message broker (wiab)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=wiab
+ExecStart=/usr/local/bin/nats-server -c /etc/nats-server.conf
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+systemctl daemon-reload
+systemctl enable --now nats
+
+# ---------------------------------------------------------------------------
 # 5. Backend env + systemd service (binary installed by wiab-deploy below)
 # ---------------------------------------------------------------------------
 mkdir -p /etc/wiab
@@ -198,12 +243,16 @@ WIAB_MEDIASOUP_ANNOUNCED_ADDRESS=${WIAB_ANNOUNCED_ADDRESS}
 WIAB_PERSISTENCE=postgres
 DATABASE_URL=postgres://wiab:${WIAB_DB_PASSWORD}@localhost:5432/wiab
 WIAB_FIRECRACKER_ENABLED=1
+WIAB_NATS_ENABLED=1
+WIAB_NATS_URL=nats://127.0.0.1:4222
 EOF
 
 cat > /etc/systemd/system/wiab.service <<'EOF'
 [Unit]
 Description=WorkInABox backend (wiab)
-After=network-online.target
+# nats.service, not Requires: the backend serves HTTP without the broker; publishing
+# simply fails until nats is up.
+After=network-online.target nats.service
 Wants=network-online.target
 
 [Service]
