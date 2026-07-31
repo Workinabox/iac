@@ -37,7 +37,13 @@ RUN curl -fsSL https://deb.nodesource.com/setup_22.x | bash - \
 # release or built from a local checkout. Installing a wheel rather than a source tree keeps
 # the two paths identical, and is required in any case: the package derives its version from
 # the git tag, which a source copy without .git cannot supply.
-COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
+# uv via its official installer rather than COPY --from=ghcr.io/astral-sh/uv, so the build
+# needs no container-registry access — a stale ghcr credential on the builder otherwise makes
+# the pull fail as denied instead of falling back to anonymous. The sibling agent image
+# installs rustup the same way.
+RUN curl --proto '=https' --tlsv1.2 -fsSL https://astral.sh/uv/install.sh \
+      | env UV_INSTALL_DIR=/usr/local/bin sh \
+ && uv --version
 ENV VIRTUAL_ENV=/opt/wiab-team \
     PATH=/opt/wiab-team/bin:$PATH
 ARG TEAM_WHEEL
