@@ -311,7 +311,11 @@ server {
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection $connection_upgrade;
         proxy_set_header Host $host;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        # The backend rate-limits per client address and reads it from this header, taking the
+        # first value in the list. $proxy_add_x_forwarded_for *appends* to whatever the client
+        # sent, leaving a client-chosen address in front — so anyone could rotate the header and
+        # get a fresh bucket per request. Overwrite with the address nginx actually saw.
+        proxy_set_header X-Forwarded-For $remote_addr;
         proxy_set_header X-Forwarded-Proto $scheme;
     }
 }
