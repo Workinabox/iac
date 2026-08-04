@@ -48,11 +48,8 @@ locals {
     frontend_version   = var.frontend_version
     fc_kernel_url      = var.fc_test_kernel_url
     fc_rootfs_url      = var.fc_test_rootfs_url
-    db_password        = var.db_password
     wiab_data_dir      = var.wiab_data_dir
-    wiab_models_url    = var.wiab_models_url
     model_env_lines    = local.model_env_lines
-    wiab_images_url    = var.wiab_images_url
     vm_image_files_csv = join(" ", var.vm_image_files)
     vm_images_version  = var.vm_images_version
     microvm_subnet     = var.microvm_subnet

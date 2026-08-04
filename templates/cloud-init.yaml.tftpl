@@ -13,6 +13,10 @@ users:
       - ${ssh_authorized_key}
 
 write_files:
+  # Deliberately carries no secrets. Cloud-init user-data is retrievable by anyone with
+  # XO/pool access and is stored, rendered, in Terraform state — so the DB password and the
+  # Azure SAS URLs are pushed over SSH after boot instead (null_resource.provision_db and
+  # .deploy_app in main.tf), which is the path they already took on every subsequent deploy.
   - path: /etc/wiab/provision.env
     permissions: '0640'
     content: |
@@ -25,10 +29,7 @@ write_files:
       WIAB_FRONTEND_VERSION=${frontend_version}
       WIAB_FC_KERNEL_URL=${fc_kernel_url}
       WIAB_FC_ROOTFS_URL=${fc_rootfs_url}
-      WIAB_DB_PASSWORD=${db_password}
       WIAB_DATA_DIR=${wiab_data_dir}
-      WIAB_MODELS_URL='${wiab_models_url}'
-      WIAB_IMAGES_URL='${wiab_images_url}'
       WIAB_IMAGE_FILES='${vm_image_files_csv}'
       WIAB_IMAGES_VERSION=${vm_images_version}
       WIAB_MICROVM_SUBNET=${microvm_subnet}
