@@ -265,10 +265,12 @@ install -d -o wiab -g wiab -m 0755 /srv/jailer
 # ---------------------------------------------------------------------------
 log "configuring local postgresql"
 systemctl enable --now postgresql
-# Role + database (idempotent); always (re)set the password so it matches config.
+# Role + database (idempotent). The password is NOT set here: it does not travel in cloud-init
+# user-data, which is readable by anyone with XO/pool access and is stored in Terraform state.
+# `null_resource.provision_db` sets it over SSH once this finishes. The role exists without a
+# password until then, and nothing can authenticate as it in the meantime.
 sudo -u postgres psql -tAc "SELECT 1 FROM pg_roles WHERE rolname='wiab'" | grep -q 1 \
   || sudo -u postgres psql -c "CREATE ROLE wiab LOGIN"
-sudo -u postgres psql -c "ALTER ROLE wiab LOGIN PASSWORD '${WIAB_DB_PASSWORD}'"
 sudo -u postgres psql -tAc "SELECT 1 FROM pg_database WHERE datname='wiab'" | grep -q 1 \
   || sudo -u postgres createdb -O wiab wiab
 
@@ -339,7 +341,6 @@ WIAB_MEDIASOUP_ANNOUNCED_ADDRESS=${WIAB_ANNOUNCED_ADDRESS}
 WIAB_MEDIASOUP_MIN_PORT=${WIAB_MEDIASOUP_MIN_PORT:-40000}
 WIAB_MEDIASOUP_MAX_PORT=${WIAB_MEDIASOUP_MAX_PORT:-40999}
 WIAB_PERSISTENCE=postgres
-DATABASE_URL=postgres://wiab:${WIAB_DB_PASSWORD}@localhost:5432/wiab
 WIAB_FIRECRACKER_ENABLED=1
 WIAB_NATS_ENABLED=1
 WIAB_NATS_URL=nats://127.0.0.1:4222
@@ -429,7 +430,14 @@ systemctl reload nginx
 #    (installs binary/libs, syncs model env into wiab.env, azcopy-fetches enabled
 #    models, starts wiab, populates /var/www/wiab). Same script used for later updates.
 # ---------------------------------------------------------------------------
-wiab-deploy --backend "${WIAB_BACKEND_VERSION}" --frontend "${WIAB_FRONTEND_VERSION}"
+# Only when the blob URLs are present. They carry Azure SAS tokens, so they are pushed over
+# SSH by `null_resource.deploy_app` rather than baked into cloud-init — which then runs this
+# same script. On a first boot they are absent and the deploy is simply deferred to that step.
+if [ -n "${WIAB_MODELS_URL:-}" ] && [ -n "${WIAB_IMAGES_URL:-}" ]; then
+  wiab-deploy --backend "${WIAB_BACKEND_VERSION}" --frontend "${WIAB_FRONTEND_VERSION}"
+else
+  log "blob URLs not present yet; deferring wiab-deploy to the Terraform deploy step"
+fi
 
 # ---------------------------------------------------------------------------
 # 8. TLS via Let's Encrypt (non-fatal: needs public DNS + port 80 reachable)
