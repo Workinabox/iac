@@ -161,9 +161,52 @@ variable "db_provision_version" {
 
 variable "db_password" {
   type        = string
-  description = "Password for the local 'wiab' Postgres role (localhost-only; not network-exposed)."
-  default     = "wiab"
+  description = <<-EOT
+    Password for the local 'wiab' Postgres role (localhost-only; not network-exposed).
+    No default: a shared, memorable one ships to every deployment that forgets to set it, and
+    it ends up in DATABASE_URL inside /etc/wiab/wiab.env. Generate one, e.g.
+    `openssl rand -base64 24 | tr -d '/+=' | cut -c1-32`.
+  EOT
   sensitive   = true
+
+  validation {
+    # Long enough not to be guessable, and constrained to a charset that survives being
+    # interpolated into a DATABASE_URL and a shell-sourced env file (see L19).
+    condition     = length(var.db_password) >= 16 && can(regex("^[A-Za-z0-9._~-]+$", var.db_password))
+    error_message = "db_password must be at least 16 characters of [A-Za-z0-9._~-] (no shell or URL metacharacters)."
+  }
+}
+
+variable "rtc_min_port" {
+  type        = number
+  description = "Lowest UDP port mediasoup may bind for WebRTC transports. Must match the backend's WIAB_MEDIASOUP_MIN_PORT; the firewall opens exactly this range."
+  default     = 40000
+}
+
+variable "rtc_max_port" {
+  type        = number
+  description = "Highest UDP port mediasoup may bind. Two transports per peer, so the default range carries ~500 concurrent peers."
+  default     = 40999
+
+  validation {
+    condition     = var.rtc_max_port > var.rtc_min_port
+    error_message = "rtc_max_port must be above rtc_min_port."
+  }
+}
+
+variable "ssh_admin_cidr" {
+  type        = string
+  description = <<-EOT
+    Source CIDR permitted to reach SSH, e.g. "192.168.1.0/24". Empty means any source, which
+    is only appropriate when port 22 is not reachable from the internet — the example
+    announced_address is a public IP, so check before leaving it unset.
+  EOT
+  default     = ""
+
+  validation {
+    condition     = var.ssh_admin_cidr == "" || can(cidrnetmask(var.ssh_admin_cidr))
+    error_message = "ssh_admin_cidr must be empty or a valid CIDR, e.g. 192.168.1.0/24."
+  }
 }
 
 # ---------------------------------------------------------------------------

@@ -56,6 +56,9 @@ locals {
     vm_image_files_csv = join(" ", var.vm_image_files)
     vm_images_version  = var.vm_images_version
     microvm_subnet     = var.microvm_subnet
+    ssh_admin_cidr     = var.ssh_admin_cidr
+    rtc_min_port       = var.rtc_min_port
+    rtc_max_port       = var.rtc_max_port
     ssh_pubkey         = local.ssh_pubkey
   })
 
@@ -155,8 +158,14 @@ resource "null_resource" "provision_db" {
       # Role + database (idempotent). `|| true` swallows the harmless 'already exists'
       # error on re-runs; avoiding a pipe sidesteps the set -o pipefail / SIGPIPE trap.
       # ALTER ROLE always (re)sets the password so it matches config (errors surface).
+      #
+      # The password goes in through a psql variable, not string-interpolated into the SQL:
+      # a value containing a quote would otherwise break the statement or change what it
+      # means. `db_password` is constrained to a safe charset by its variable validation as
+      # well — belt and braces, because this value also lands in a URL and a shell-sourced
+      # env file.
       "sudo -u postgres psql -c \"CREATE ROLE wiab LOGIN\" || true",
-      "sudo -u postgres psql -c \"ALTER ROLE wiab LOGIN PASSWORD '${var.db_password}'\"",
+      "sudo -u postgres psql -v pw=\"${var.db_password}\" -c \"ALTER ROLE wiab LOGIN PASSWORD :'pw'\"",
       "sudo -u postgres createdb -O wiab wiab || true",
       # Point the backend at Postgres (merge into wiab.env without clobbering other vars).
       "sudo sed -i '/^WIAB_PERSISTENCE=/d;/^DATABASE_URL=/d' /etc/wiab/wiab.env",
