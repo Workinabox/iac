@@ -32,10 +32,22 @@ write_files:
       WIAB_IMAGE_FILES='${vm_image_files_csv}'
       WIAB_IMAGES_VERSION=${vm_images_version}
       WIAB_MICROVM_SUBNET=${microvm_subnet}
+      WIAB_SSH_ADMIN_CIDR=${ssh_admin_cidr}
+      WIAB_MEDIASOUP_MIN_PORT=${rtc_min_port}
+      WIAB_MEDIASOUP_MAX_PORT=${rtc_max_port}
       WIAB_SSH_PUBKEY='${ssh_pubkey}'
 %{ for line in model_env_lines ~}
       ${line}
 %{ endfor ~}
+  # Key auth is what this host actually uses — cloud-init installs an authorized key above and
+  # Terraform connects with ssh_private_key_path — so disabling passwords cannot lock anyone
+  # out. Written as a drop-in rather than editing sshd_config, which the base image owns.
+  - path: /etc/ssh/sshd_config.d/60-wiab-hardening.conf
+    permissions: '0644'
+    content: |
+      PasswordAuthentication no
+      KbdInteractiveAuthentication no
+      PermitRootLogin no
   - path: /opt/wiab/provision.sh
     permissions: '0755'
     encoding: b64

@@ -46,6 +46,9 @@ ssh_private_key_path = "~/.ssh/id_rsa"
 # db_provision_version to re-run without a rebuild. db_password is the local 'wiab'
 # role password (localhost-only).
 db_provision_version = "v1"
+# Required, no default. At least 16 chars of [A-Za-z0-9._~-] — it lands in a DATABASE_URL and
+# a shell-sourced env file, so metacharacters are rejected by validation.
+#   openssl rand -base64 24 | tr -d '/+=' | cut -c1-32
 db_password          = "wiab"
 
 # --- Local models (Llama LLM, Whisper STT) ---
@@ -82,3 +85,12 @@ google_client_secret = ""
 oidc_issuer          = "" # e.g. https://login.microsoftonline.com/<tenant>/v2.0
 oidc_client_id       = ""
 oidc_client_secret   = ""
+
+# Restrict SSH to your own network. Empty (or omitted) accepts connections from any source,
+# which is only appropriate if port 22 is not reachable from the internet.
+ssh_admin_cidr = "192.168.1.0/24"
+
+# WebRTC media port range. Must match the backend's WIAB_MEDIASOUP_MIN_PORT/MAX_PORT; the
+# firewall opens exactly this range. Two transports per peer, so this carries ~500 peers.
+rtc_min_port = 40000
+rtc_max_port = 40999
