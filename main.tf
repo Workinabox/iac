@@ -233,6 +233,7 @@ resource "null_resource" "configure_app" {
     oidc_client_id       = var.oidc_client_id
     oidc_client_secret   = var.oidc_client_secret
     git_root             = var.git_root
+    owner_password       = var.owner_password
   }
 
   connection {
@@ -255,7 +256,7 @@ resource "null_resource" "configure_app" {
       "sudo chmod 600 /etc/wiab/git_ssh_host_key",
       # Idempotent: drop the managed keys, then append current values. wiab.env is a systemd
       # EnvironmentFile (read to end-of-line, no shell interpretation), so values are literal.
-      "sudo sed -i '/^WIAB_BASE_URL=/d;/^WIAB_AUTH_LOCAL_SIGNUP=/d;/^WIAB_EMAIL_PROVIDER=/d;/^WIAB_EMAIL_FROM=/d;/^RESEND_API_KEY=/d;/^WIAB_AUTH_GOOGLE_ENABLED=/d;/^WIAB_GOOGLE_CLIENT_ID=/d;/^WIAB_GOOGLE_CLIENT_SECRET=/d;/^WIAB_AUTH_OIDC_ENABLED=/d;/^WIAB_OIDC_ISSUER=/d;/^WIAB_OIDC_CLIENT_ID=/d;/^WIAB_OIDC_CLIENT_SECRET=/d;/^WIAB_GIT_ROOT=/d;/^WIAB_GIT_SSH_HOST_KEY=/d' /etc/wiab/wiab.env",
+      "sudo sed -i '/^WIAB_BASE_URL=/d;/^WIAB_AUTH_LOCAL_SIGNUP=/d;/^WIAB_EMAIL_PROVIDER=/d;/^WIAB_EMAIL_FROM=/d;/^RESEND_API_KEY=/d;/^WIAB_AUTH_GOOGLE_ENABLED=/d;/^WIAB_GOOGLE_CLIENT_ID=/d;/^WIAB_GOOGLE_CLIENT_SECRET=/d;/^WIAB_AUTH_OIDC_ENABLED=/d;/^WIAB_OIDC_ISSUER=/d;/^WIAB_OIDC_CLIENT_ID=/d;/^WIAB_OIDC_CLIENT_SECRET=/d;/^WIAB_GIT_ROOT=/d;/^WIAB_GIT_SSH_HOST_KEY=/d;/^WIAB_DEV_OWNER_PASSWORD=/d' /etc/wiab/wiab.env",
       "echo 'WIAB_BASE_URL=https://${var.domain}' | sudo tee -a /etc/wiab/wiab.env >/dev/null",
       "echo 'WIAB_AUTH_LOCAL_SIGNUP=${var.auth_local_signup}' | sudo tee -a /etc/wiab/wiab.env >/dev/null",
       "echo 'WIAB_EMAIL_PROVIDER=resend' | sudo tee -a /etc/wiab/wiab.env >/dev/null",
@@ -270,8 +271,15 @@ resource "null_resource" "configure_app" {
       "echo 'WIAB_OIDC_CLIENT_SECRET=${var.oidc_client_secret}' | sudo tee -a /etc/wiab/wiab.env >/dev/null",
       "echo 'WIAB_GIT_ROOT=${var.git_root}' | sudo tee -a /etc/wiab/wiab.env >/dev/null",
       "echo 'WIAB_GIT_SSH_HOST_KEY=/etc/wiab/git_ssh_host_key' | sudo tee -a /etc/wiab/wiab.env >/dev/null",
+      # Owner seed password (H1): required by the backend on an empty store with a non-local
+      # base URL; consumed only while the store is empty.
+      "echo 'WIAB_DEV_OWNER_PASSWORD=${var.owner_password}' | sudo tee -a /etc/wiab/wiab.env >/dev/null",
       "sudo systemctl restart wiab || true",
       # Health-gate the restart so a bad identity/email config fails the apply loudly.
+      # On a fresh VM the binary is not installed yet (provision.sh defers wiab-deploy to
+      # deploy_app, which runs after this), so the gate cannot pass — defer it: deploy_app's
+      # wiab-deploy health-checks the actual install.
+      "[ -x /usr/local/bin/wiab ] || { echo 'wiab not installed yet (first boot) — health gate deferred to deploy_app' >&2; exit 0; }",
       "for i in $(seq 1 15); do curl -fsSk -o /dev/null https://127.0.0.1:8080/health && exit 0; sleep 1; done; echo 'wiab unhealthy after configure_app' >&2; exit 1",
     ]
   }
