@@ -272,6 +272,24 @@ variable "resend_api_key" {
   sensitive   = true
 }
 
+variable "owner_password" {
+  type        = string
+  description = <<-EOT
+    Password seeded for the bootstrap Owner (WIAB_DEV_OWNER_PASSWORD). The backend refuses
+    to start on an empty store with a non-local base URL unless this is set, and only
+    consumes it while the store is empty — changing it later does NOT change the live
+    owner credential. No default for the same reason as db_password.
+  EOT
+  sensitive   = true
+
+  validation {
+    # Same charset rationale as db_password: the value passes through a single-quoted
+    # remote-exec echo and a systemd EnvironmentFile, so no shell or quoting metacharacters.
+    condition     = length(var.owner_password) >= 16 && can(regex("^[A-Za-z0-9._~-]+$", var.owner_password))
+    error_message = "owner_password must be at least 16 characters of [A-Za-z0-9._~-] (no shell or quoting metacharacters)."
+  }
+}
+
 variable "google_client_id" {
   type        = string
   description = "Google OAuth client ID. Set together with google_client_secret to enable Google sign-in."
