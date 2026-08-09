@@ -146,7 +146,11 @@ resource "null_resource" "provision_db" {
       # terraform remote-exec runs this under /bin/sh (dash), which has no `pipefail`
       # (`set -o pipefail` aborts dash with exit 2). `set -eu` is enough and portable.
       "set -eu",
-      "cloud-init status --wait || true",
+      # Gate on the provision script's own completion sentinel, not cloud-init status:
+      # `cloud-init status --wait || true` does not reliably block, letting provisioners
+      # race first-boot provisioning — whose final `ufw enable` kills their SSH sessions.
+      "for i in $(seq 1 240); do grep -qs 'provisioning complete' /var/log/wiab-provision.log && break; sleep 10; done",
+      "grep -qs 'provisioning complete' /var/log/wiab-provision.log || { echo 'first-boot provisioning did not finish — check /var/log/wiab-provision.log' >&2; exit 1; }",
       # Wait up to 5 min for the apt/dpkg lock (unattended-upgrades runs at boot and
       # periodically; without this, apt aborts with exit 2 when the lock is held).
       "sudo apt-get -o DPkg::Lock::Timeout=300 update -y",
@@ -200,7 +204,11 @@ resource "null_resource" "reconfigure_proxy" {
   provisioner "remote-exec" {
     inline = [
       "set -eu",
-      "cloud-init status --wait || true",
+      # Gate on the provision script's own completion sentinel, not cloud-init status:
+      # `cloud-init status --wait || true` does not reliably block, letting provisioners
+      # race first-boot provisioning — whose final `ufw enable` kills their SSH sessions.
+      "for i in $(seq 1 240); do grep -qs 'provisioning complete' /var/log/wiab-provision.log && break; sleep 10; done",
+      "grep -qs 'provisioning complete' /var/log/wiab-provision.log || { echo 'first-boot provisioning did not finish — check /var/log/wiab-provision.log' >&2; exit 1; }",
       "sudo install -m 0755 /tmp/wiab-deploy /usr/local/bin/wiab-deploy",
       # Point the nginx /api proxy at the HTTPS backend, with verification off for the
       # self-signed localhost hop. Both seds are idempotent (no-op once already https).
@@ -246,7 +254,11 @@ resource "null_resource" "configure_app" {
   provisioner "remote-exec" {
     inline = [
       "set -eu",
-      "cloud-init status --wait || true",
+      # Gate on the provision script's own completion sentinel, not cloud-init status:
+      # `cloud-init status --wait || true` does not reliably block, letting provisioners
+      # race first-boot provisioning — whose final `ufw enable` kills their SSH sessions.
+      "for i in $(seq 1 240); do grep -qs 'provisioning complete' /var/log/wiab-provision.log && break; sleep 10; done",
+      "grep -qs 'provisioning complete' /var/log/wiab-provision.log || { echo 'first-boot provisioning did not finish — check /var/log/wiab-provision.log' >&2; exit 1; }",
       # Durable git root (off /tmp) owned by the wiab service user; the backend create_dir_all's
       # the leaf itself, this just guarantees the parent exists and is wiab-writable.
       "sudo install -d -o wiab -g wiab /var/lib/wiab /var/lib/wiab/git",
@@ -320,7 +332,11 @@ resource "null_resource" "deploy_app" {
     inline = concat(
       [
         "set -eu",
-        "cloud-init status --wait || true",
+        # Gate on the provision script's own completion sentinel, not cloud-init status:
+      # `cloud-init status --wait || true` does not reliably block, letting provisioners
+      # race first-boot provisioning — whose final `ufw enable` kills their SSH sessions.
+      "for i in $(seq 1 240); do grep -qs 'provisioning complete' /var/log/wiab-provision.log && break; sleep 10; done",
+      "grep -qs 'provisioning complete' /var/log/wiab-provision.log || { echo 'first-boot provisioning did not finish — check /var/log/wiab-provision.log' >&2; exit 1; }",
         # Refresh model config in provision.env (idempotent: drop old model lines, append
         # current). The role-flag regex only matches single-token model roles (WIAB_LLAMA_*,
         # WIAB_WHISPER_*), not the multi-token auth flags which live in wiab.env/oidc.env.
