@@ -104,6 +104,9 @@ against one.com, so its renewal timer will attempt daily and fail harmlessly; th
 is expected and is not your signal to act. Check the expiry any time with
 `sudo certbot certificates`, or set a calendar reminder ~60 days out.
 
+**Current certificate: issued 2026-08-09, expires 2026-11-07.** (Renew before then; this line
+is updated by hand at each renewal — `sudo certbot certificates` is the live source of truth.)
+
 ### Reaching the host by name (hosts file)
 
 The public DNS record for `demo.workinabox.ai` points at the site's public IP. With no port
