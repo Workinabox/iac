@@ -166,7 +166,10 @@ resource "null_resource" "provision_db" {
       # well — belt and braces, because this value also lands in a URL and a shell-sourced
       # env file.
       "sudo -u postgres psql -c \"CREATE ROLE wiab LOGIN\" || true",
-      "sudo -u postgres psql -v pw=\"${var.db_password}\" -c \"ALTER ROLE wiab LOGIN PASSWORD :'pw'\"",
+      # psql only interpolates -v variables in commands read from a file/stdin, never in -c
+      # (verified: -c sends the literal :'pw' to the server). ON_ERROR_STOP makes psql exit
+      # non-zero on failure, which -f alone does not.
+      "echo \"ALTER ROLE wiab LOGIN PASSWORD :'pw'\" | sudo -u postgres psql -v ON_ERROR_STOP=1 -v pw=\"${var.db_password}\" -f -",
       "sudo -u postgres createdb -O wiab wiab || true",
       # Point the backend at Postgres (merge into wiab.env without clobbering other vars).
       "sudo sed -i '/^WIAB_PERSISTENCE=/d;/^DATABASE_URL=/d' /etc/wiab/wiab.env",
@@ -333,10 +336,10 @@ resource "null_resource" "deploy_app" {
       [
         "set -eu",
         # Gate on the provision script's own completion sentinel, not cloud-init status:
-      # `cloud-init status --wait || true` does not reliably block, letting provisioners
-      # race first-boot provisioning — whose final `ufw enable` kills their SSH sessions.
-      "for i in $(seq 1 240); do grep -qs 'provisioning complete' /var/log/wiab-provision.log && break; sleep 10; done",
-      "grep -qs 'provisioning complete' /var/log/wiab-provision.log || { echo 'first-boot provisioning did not finish — check /var/log/wiab-provision.log' >&2; exit 1; }",
+        # `cloud-init status --wait || true` does not reliably block, letting provisioners
+        # race first-boot provisioning — whose final `ufw enable` kills their SSH sessions.
+        "for i in $(seq 1 240); do grep -qs 'provisioning complete' /var/log/wiab-provision.log && break; sleep 10; done",
+        "grep -qs 'provisioning complete' /var/log/wiab-provision.log || { echo 'first-boot provisioning did not finish — check /var/log/wiab-provision.log' >&2; exit 1; }",
         # Refresh model config in provision.env (idempotent: drop old model lines, append
         # current). The role-flag regex only matches single-token model roles (WIAB_LLAMA_*,
         # WIAB_WHISPER_*), not the multi-token auth flags which live in wiab.env/oidc.env.
