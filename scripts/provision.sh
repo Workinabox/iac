@@ -440,15 +440,20 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# 8. TLS via Let's Encrypt (non-fatal: needs public DNS + port 80 reachable)
+# 8. TLS via Let's Encrypt (DNS-01, applied out-of-band by `wiab-cert`)
 # ---------------------------------------------------------------------------
-log "requesting Let's Encrypt certificate for ${WIAB_DOMAIN}"
-if certbot --nginx -d "${WIAB_DOMAIN}" -m "${WIAB_LETSENCRYPT_EMAIL}" --agree-tos --redirect -n; then
-  log "TLS configured"
+# The demo host has no inbound port 80, so certbot's HTTP-01 challenge cannot work here.
+# TLS is obtained over the DNS-01 challenge by the `wiab-cert` helper, which is interactive
+# (one.com has no API, so the challenge TXT record is added by hand) and therefore cannot run
+# during unattended provisioning. If a certificate already exists (e.g. this is a re-provision
+# of a box that had one), re-attach it to nginx; otherwise leave the site HTTP-only and point
+# the operator at the helper.
+if [ -d "/etc/letsencrypt/live/${WIAB_DOMAIN}" ]; then
+  log "existing certificate found; installing into nginx"
+  certbot install --nginx --cert-name "${WIAB_DOMAIN}" --redirect -n || \
+    log "WARNING: certbot install failed; run 'sudo wiab-cert' to reconfigure TLS"
 else
-  log "WARNING: certbot failed (DNS/NAT not ready yet?). Site is HTTP-only."
-  log "WARNING: once DNS A record + port-80 NAT are in place, re-run:"
-  log "WARNING:   certbot --nginx -d ${WIAB_DOMAIN} -m ${WIAB_LETSENCRYPT_EMAIL} --agree-tos --redirect -n"
+  log "no certificate yet; site is HTTP-only. To enable TLS (DNS-01), run: sudo wiab-cert"
 fi
 
 # ---------------------------------------------------------------------------

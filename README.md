@@ -68,6 +68,66 @@ Notes:
 - Deployed versions are recorded in `/etc/wiab/versions`; re-deploying the same
   tag is a no-op.
 
+## TLS certificate (manual DNS-01)
+
+The host serves HTTPS with a Let's Encrypt certificate obtained over the **DNS-01**
+challenge, because it has no inbound port 80 for the usual HTTP-01 challenge. DNS for
+`workinabox.ai` is hosted at **one.com**, which has no API certbot can drive, so the
+challenge record is added by hand — issuance and renewal are **manual**.
+
+The host carries `/usr/local/bin/wiab-cert`. Run it to obtain or renew the certificate:
+
+```sh
+sudo wiab-cert
+```
+
+It pauses and prints a TXT record. In the one.com DNS panel for `workinabox.ai`, add:
+
+| host | type | value |
+|------|------|-------|
+| `_acme-challenge.demo` | TXT | the string `wiab-cert` prints (**different every time**) |
+
+Wait ~1–2 min for it to propagate, press Enter, and certbot verifies, issues, and installs
+the cert into nginx (adds `listen 443 ssl` + an 80→443 redirect). On success it prints the
+expiry date.
+
+### When to run it
+
+| Trigger | Action |
+|---------|--------|
+| First time / TLS not yet configured | `sudo wiab-cert` |
+| Certificate nearing expiry (within the last ~30 days of its 90 days) | `sudo wiab-cert` again |
+| After any `terraform destroy` + `apply` (a rebuild wipes `/etc/letsencrypt`) | `sudo wiab-cert` again |
+
+The cert **does not auto-renew** — certbot's manual authenticator can't run unattended
+against one.com, so its renewal timer will attempt daily and fail harmlessly; that failure
+is expected and is not your signal to act. Check the expiry any time with
+`sudo certbot certificates`, or set a calendar reminder ~60 days out.
+
+### Reaching the host by name (hosts file)
+
+The public DNS record for `demo.workinabox.ai` points at the site's public IP. With no port
+forward, reach the host on the LAN by pointing the name at its LAN IP (`192.168.1.4`) in the
+hosts file of **each machine** you use — per-device, persistent across reboots. Add:
+
+```
+192.168.1.4  demo.workinabox.ai
+```
+
+- **Windows** — edit `C:\Windows\System32\drivers\etc\hosts` as Administrator, then
+  `ipconfig /flushdns` in an elevated terminal.
+- **Windows + WSL** — WSL2 mirrors the Windows hosts file into its own `/etc/hosts` on start,
+  so the Windows entry above appears in WSL automatically. (To keep a WSL-only entry, set
+  `generateHosts=false` under `[network]` in `/etc/wsl.conf` first.)
+- **Linux** — append the line to `/etc/hosts` with `sudo`. Flush only if a cache runs:
+  `sudo resolvectl flush-caches` (systemd-resolved); otherwise `/etc/hosts` is read live.
+- **macOS** — append the line to `/etc/hosts` with `sudo`, then
+  `sudo dscacheutil -flushcache; sudo killall -HUP mDNSResponder`.
+
+Caveats: phones/tablets can't edit hosts without root, so a plain mobile device can't reach
+the demo this way (a LAN DNS server would be needed); and a browser with "Secure DNS"/DoH
+enabled bypasses the hosts file.
+
 ## Notes / caveats
 
 - **Ubuntu 24.04 template required.** The backend release is built on Debian
