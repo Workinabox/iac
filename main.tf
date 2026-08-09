@@ -13,6 +13,7 @@ data "xenorchestra_sr" "sr" {
 locals {
   provision_b64   = base64encode(file("${path.module}/scripts/provision.sh"))
   wiab_deploy_b64 = base64encode(file("${path.module}/scripts/wiab-deploy.sh"))
+  wiab_cert_b64   = base64encode(file("${path.module}/scripts/wiab-cert.sh"))
   dns_csv         = join(", ", var.dns_servers)
   mem_bytes       = var.memory_gb * 1024 * 1024 * 1024
 
@@ -39,6 +40,7 @@ locals {
     ssh_authorized_key = var.ssh_authorized_key
     provision_b64      = local.provision_b64
     wiab_deploy_b64    = local.wiab_deploy_b64
+    wiab_cert_b64      = local.wiab_cert_b64
     domain             = var.domain
     letsencrypt_email  = var.letsencrypt_email
     announced_address  = var.announced_address
