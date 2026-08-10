@@ -26,6 +26,9 @@ All in-guest setup is done by cloud-init running [`scripts/provision.sh`](script
 | `templates/cloud-init.yaml.tftpl` | cloud-config (writes env + provision.sh) |
 | `templates/network-config.yaml.tftpl` | Static-IP netplan config |
 | `scripts/provision.sh` | The actual in-guest setup |
+| `scripts/wiab-deploy.sh` | Release deploy + model reconcile + health-gated rollback (installed as `/usr/local/bin/wiab-deploy`) |
+| `scripts/wiab-cert.sh` | Let's Encrypt DNS-01 issue/renew (installed as `/usr/local/bin/wiab-cert`) |
+| `images/` | Firecracker guest image builders: `base/`, `developer/`, `agent/`, `team/`, `kernel/`, `initramfs/`, and the guest systemd units under `guest/` |
 
 ## Usage
 
@@ -150,8 +153,10 @@ enabled bypasses the hosts file.
   real production surface or you want SSL-strip hardening for repeat visitors: add
   `add_header Strict-Transport-Security "max-age=..." always;` to the nginx 443 block
   (ramp `max-age` up from a low value), and consider `preload` at that point.
-- **WebRTC media (mediasoup)** is UDP straight to the host and uses an unbounded
-  port range in the current backend, so the firewall opens `10000-59999/udp` as a
-  pragmatic compromise. WebRTC does **not** go through nginx.
+- **WebRTC media (mediasoup)** is UDP straight to the host. The backend pins its
+  transport range (`WIAB_MEDIASOUP_MIN_PORT`/`MAX_PORT`, default `40000-40999`),
+  so the firewall opens `40000-40999/udp` — ~1,000 ports, not the ~50,000 an
+  unbounded range would need (`provision.sh:479`; defaults in `sfu.rs`). WebRTC
+  does **not** go through nginx.
 - The smoke-test kernel/rootfs URLs (`fc_test_*_url`) point at Firecracker CI
   artifacts and may need bumping over time.
