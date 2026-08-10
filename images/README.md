@@ -17,6 +17,7 @@ images/
   initramfs/build.sh     build the overlay-assembling initramfs (busybox) [CI/Linux]
   initramfs/init         PID-1 init: assemble overlayfs root, switch_root into systemd
   agent/                 agent-native CONTAINER images for the Docker VmRuntime (see below)
+  team/                  container images for the LangGraph agent-team runtime (see below)
   out/                   build artifacts (gitignored)
 ```
 
@@ -113,6 +114,22 @@ systemd, so the base image stays read-only and only per-instance deltas hit `/de
 `base/Dockerfile` creates a passwordless-sudo `wiab` login user. Its `authorized_keys` is baked
 from the `SSH_PUBKEY` Docker build ARG (passed by `images.yml` from a repo secret) — **no key is
 hardcoded**. Empty ARG ⇒ the account exists but has no key (no ssh login).
+
+## Agent-team images (`team/`)
+
+Container images for the **LangGraph agent-team runtime** (`WIAB_AGENT_RUNTIME=langgraph`)
+— the Python team from the `sw-dev-team` repo, one container per team. Both a locally
+built and a released image install a **wheel**, so they are produced the same way and the
+image is labelled with the version. Consumed by the backend's Docker `VmRuntime`
+(`agent_runtime.rs` maps this runtime to the `wiab-team-*` image prefix).
+
+```
+team/
+  team-base/Dockerfile       base image + the wiab_team wheel ([claude,postgres,forge] extras)
+  team-developer/Dockerfile  FROM wiab-team-base — adds a Rust toolchain so a team can build wiab repos
+  entrypoint.sh              default mode `work` (poll a board); `WIAB_TEAM_PAYLOAD` switches to one-shot `run`
+  build.sh                   builds base then developer from a wheel (TEAM_SRC for local, or a released wheel)
+```
 
 ## Distribution
 
