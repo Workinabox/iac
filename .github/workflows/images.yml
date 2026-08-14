@@ -1,8 +1,8 @@
 name: Build sandbox VM images
 
 # Builds the layered Firecracker rootfs images (base + roles) and the guest kernel and
-# uploads them to Azure blob, where the demo VM fetches them via azcopy (see images/ and
-# docs/SANDBOX_VM.md). Runs automatically when anything under images/ changes on main, and
+# uploads them to Azure blob, where the demo VM fetches them via azcopy (see images/).
+# Runs automatically when anything under images/ changes on main, and
 # can also be run manually (choosing which templates). After a successful upload, bump
 # `vm_images_version` in tfvars and `terraform apply` to roll the new images onto the VM.
 on:
