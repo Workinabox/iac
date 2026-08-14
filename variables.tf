@@ -333,7 +333,7 @@ variable "git_root" {
 # and the guest kernel are built in CI, stored in Azure blob, and fetched via azcopy
 # into <wiab_data_dir>/images by wiab-deploy — on first boot and on every in-place
 # deploy. Bump `vm_images_version` to re-fetch after rebuilding an image. See
-# images/ for the builder and docs/SANDBOX_VM.md for the design.
+# images/ for the builder.
 # ---------------------------------------------------------------------------
 variable "wiab_images_url" {
   type        = string

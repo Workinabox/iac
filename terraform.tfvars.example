@@ -49,7 +49,7 @@ db_provision_version = "v1"
 # Required, no default. At least 16 chars of [A-Za-z0-9._~-] — it lands in a DATABASE_URL and
 # a shell-sourced env file, so metacharacters are rejected by validation.
 #   openssl rand -base64 24 | tr -d '/+=' | cut -c1-32
-db_password          = "wiab"
+db_password          = "replace-with-a-generated-password"
 
 # --- Local models (Llama LLM, Whisper STT) ---
 # Files live in Azure blob storage and are fetched via azcopy by wiab-deploy into
@@ -70,7 +70,7 @@ models = {
 # to re-fetch. Leave wiab_images_url empty to skip image fetching. microvm_subnet is the
 # CIDR the host NAT-masquerades for microVM tap devices.
 wiab_images_url   = "https://gosandcostore.blob.core.windows.net/workinabox-images?sv=...&sig=..."
-vm_image_files    = ["base.ext4", "developer.ext4", "vmlinux"]
+vm_image_files    = ["base.ext4", "developer.ext4", "vmlinux", "initramfs"]
 vm_images_version = "v1"
 microvm_subnet    = "172.16.0.0/24"
 

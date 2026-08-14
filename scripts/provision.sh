@@ -126,7 +126,7 @@ fi
 # ---------------------------------------------------------------------------
 # 2b. microVM host networking (guest side is set up per-VM by the runtime later)
 #     Firecracker microVMs each get a tap device on the ${WIAB_MICROVM_SUBNET} range
-#     (taps are created by the VM runtime at launch — see docs/SANDBOX_VM.md). Here we
+#     (taps are created by the VM runtime at launch). Here we
 #     do the one-time host setup: enable IPv4 forwarding and NAT-masquerade that range
 #     out the primary interface so guests can reach the network.
 # ---------------------------------------------------------------------------
